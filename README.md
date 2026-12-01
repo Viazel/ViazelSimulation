@@ -271,9 +271,12 @@ Ce projet est distribué sous licence MIT. Consultez le fichier [LICENSE](LICENS
 Chaque push sur la branche `main` déclenche le workflow GitHub Actions
 [Release automatique](.github/workflows/release.yml).
 
-Le workflow :
+Le workflow compile l'application sur trois plateformes et joint les archives correspondantes à la release :
 
-- crée un tag unique lié au commit poussé ;
-- crée une release GitHub ;
-- liste les commits du push dans la description ;
-- évite de créer une release en double lors d'une relance du workflow.
+| Plateforme | Archive publiée |
+|---|---|
+| Linux x86_64 | `ViazelSimulation-linux-x86_64.tar.gz` |
+| macOS arm64 | `ViazelSimulation-macos-arm64.tar.gz` |
+| Windows x86_64 | `ViazelSimulation-windows-x86_64.zip` |
+
+Chaque archive contient l'exécutable et un fichier `LISEZMOI.txt`. L'archive macOS inclut également la bibliothèque GLFW. Les releases sont identifiées par le commit et leur description liste les modifications des commits inclus dans le push.
