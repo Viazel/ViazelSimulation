@@ -265,3 +265,15 @@ Mettez CMake à jour. Le projet demande au minimum la version **4.2**.
 ## Licence
 
 Ce projet est distribué sous licence MIT. Consultez le fichier [LICENSE](LICENSE) pour le texte complet.
+
+## Releases automatiques
+
+Chaque push sur la branche `main` déclenche le workflow GitHub Actions
+[Release automatique](.github/workflows/release.yml).
+
+Le workflow :
+
+- crée un tag unique lié au commit poussé ;
+- crée une release GitHub ;
+- liste les commits du push dans la description ;
+- évite de créer une release en double lors d'une relance du workflow.
