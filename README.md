@@ -120,9 +120,9 @@ Selon la distribution, les paquets `GLFW` et `GLM` peuvent avoir des noms diffé
 
 ### Windows
 
-La méthode la plus simple consiste à utiliser Visual Studio, CMake et vcpkg.
+La méthode la plus simple consiste à utiliser **Visual Studio 2022**, avec la charge de travail **Développement Desktop en C++** (incluant MSVC et les outils CMake), ainsi que vcpkg. Le générateur CMake `Visual Studio 17 2022` ne fonctionne pas si Visual Studio ou ses outils C++ ne sont pas installés.
 
-1. Installez **Visual Studio 2022** avec la charge de travail **Développement Desktop en C++**.
+1. Installez [Visual Studio 2022](https://visualstudio.microsoft.com/) et sélectionnez la charge de travail **Développement Desktop en C++**.
 2. Installez [vcpkg](https://vcpkg.io/) et branchez son intégration :
 
 ```powershell
