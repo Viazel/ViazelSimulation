@@ -12,7 +12,9 @@ namespace {
 constexpr double kSofteningSquared = 1e-12;
 constexpr double kMaxIntegrationStepYears = 0.0007;
 constexpr double kTrailSampleIntervalYears = 0.004;
+constexpr double kTelemetrySampleIntervalYears = 0.015;
 constexpr std::size_t kMaxTrailPoints = 900;
+constexpr std::size_t kMaxTelemetryPoints = 180;
 
 struct PlanetData {
     const char* name;
@@ -60,6 +62,13 @@ void recenterBarycenter(std::vector<Body>& bodies) {
             body.position -= centerOfMass;
             body.velocity -= totalMomentum;
         }
+    }
+}
+
+void pushSample(std::vector<float>& series, float value, std::size_t maxPoints) {
+    series.push_back(value);
+    if (series.size() > maxPoints) {
+        series.erase(series.begin());
     }
 }
 
@@ -166,16 +175,23 @@ glm::dvec2 accelerationOn(const std::vector<Body>& bodies, std::size_t bodyIndex
 SolarSystem::SolarSystem()
     : bodies_(makePresetSystem(preset_)) {
     resetTrails();
+    resetEnergyBaseline();
+    recordTelemetrySample();
 }
 
 void SolarSystem::reset() {
     bodies_ = makePresetSystem(preset_);
     simulationYears_ = 0.0;
     trailTimer_ = 0.0;
+    telemetryTimer_ = 0.0;
     if (selectedBody >= static_cast<int>(bodies_.size())) {
         selectedBody = bodies_.empty() ? 0 : static_cast<int>(bodies_.size()) - 1;
     }
     resetTrails();
+    telemetry_.clear();
+    telemetry_.trackedBody = selectedBody;
+    resetEnergyBaseline();
+    recordTelemetrySample();
 }
 
 void SolarSystem::setPreset(SimulationPreset preset) {
@@ -194,8 +210,24 @@ void SolarSystem::update(double realDeltaSeconds) {
     if (paused || realDeltaSeconds <= 0.0) {
         return;
     }
-    const double yearsToAdvance = realDeltaSeconds * static_cast<double>(daysPerSecond) / kDaysPerYear;
-    const int steps = std::max(1, static_cast<int>(std::ceil(yearsToAdvance / kMaxIntegrationStepYears)));
+    const double sign = reverseTime ? -1.0 : 1.0;
+    const double yearsToAdvance =
+        sign * realDeltaSeconds * static_cast<double>(daysPerSecond) / kDaysPerYear;
+    advanceYears(yearsToAdvance);
+}
+
+void SolarSystem::stepDays(double days) {
+    const double sign = reverseTime ? -1.0 : 1.0;
+    advanceYears(sign * days / kDaysPerYear);
+    recordTelemetrySample();
+}
+
+void SolarSystem::advanceYears(double yearsToAdvance) {
+    const double absYears = std::abs(yearsToAdvance);
+    if (absYears <= 0.0) {
+        return;
+    }
+    const int steps = std::max(1, static_cast<int>(std::ceil(absYears / kMaxIntegrationStepYears)));
     const double step = yearsToAdvance / static_cast<double>(steps);
 
     for (int i = 0; i < steps; ++i) {
@@ -206,10 +238,21 @@ void SolarSystem::update(double realDeltaSeconds) {
     }
     simulationYears_ += yearsToAdvance;
 
-    trailTimer_ += yearsToAdvance;
+    trailTimer_ += absYears;
     while (trailTimer_ >= kTrailSampleIntervalYears) {
         addTrailPoint();
         trailTimer_ -= kTrailSampleIntervalYears;
+    }
+
+    if (telemetry_.trackedBody != selectedBody) {
+        telemetry_.clear();
+        telemetry_.trackedBody = selectedBody;
+        recordTelemetrySample();
+    }
+    telemetryTimer_ += absYears;
+    while (telemetryTimer_ >= kTelemetrySampleIntervalYears) {
+        recordTelemetrySample();
+        telemetryTimer_ -= kTelemetrySampleIntervalYears;
     }
 }
 
@@ -220,10 +263,15 @@ void SolarSystem::resetTrails() {
     }
 }
 
+void SolarSystem::resetEnergyBaseline() {
+    initialTotalEnergy_ = totalEnergy();
+}
+
 std::size_t SolarSystem::addBody(Body body) {
     body.trail.clear();
     body.trail.push_back(body.position);
     bodies_.push_back(std::move(body));
+    resetEnergyBaseline();
     return bodies_.size() - 1;
 }
 
@@ -237,6 +285,9 @@ bool SolarSystem::removeBody(std::size_t index) {
     } else if (selectedBody > static_cast<int>(index)) {
         --selectedBody;
     }
+    telemetry_.clear();
+    telemetry_.trackedBody = selectedBody;
+    resetEnergyBaseline();
     return true;
 }
 
@@ -320,6 +371,57 @@ double SolarSystem::angularMomentum() const {
     return total;
 }
 
+double SolarSystem::relativeEnergyDriftPpm() const {
+    const double denom = std::abs(initialTotalEnergy_);
+    if (denom < 1e-18) {
+        return 0.0;
+    }
+    return ((totalEnergy() - initialTotalEnergy_) / denom) * 1.0e6;
+}
+
+double SolarSystem::specificOrbitalEnergy(std::size_t index) const {
+    if (bodies_.empty() || index == 0 || index >= bodies_.size()) {
+        return 0.0;
+    }
+    const glm::dvec2 r = bodies_[index].position - bodies_[0].position;
+    const glm::dvec2 v = bodies_[index].velocity - bodies_[0].velocity;
+    const double dist = glm::length(r);
+    if (dist < 1e-12) {
+        return 0.0;
+    }
+    const double mu = kGravitationalConstant * gravityMultiplier * (bodies_[0].mass + bodies_[index].mass);
+    return 0.5 * glm::dot(v, v) - mu / dist;
+}
+
+double SolarSystem::osculatingSemiMajorAxisAu(std::size_t index) const {
+    const double eps = specificOrbitalEnergy(index);
+    if (eps >= -1e-12 || bodies_.empty() || index == 0 || index >= bodies_.size()) {
+        return 0.0;
+    }
+    const double mu = kGravitationalConstant * gravityMultiplier * (bodies_[0].mass + bodies_[index].mass);
+    return -mu / (2.0 * eps);
+}
+
+double SolarSystem::osculatingEccentricity(std::size_t index) const {
+    if (bodies_.empty() || index == 0 || index >= bodies_.size()) {
+        return 0.0;
+    }
+    const glm::dvec2 r = bodies_[index].position - bodies_[0].position;
+    const glm::dvec2 v = bodies_[index].velocity - bodies_[0].velocity;
+    const double dist = glm::length(r);
+    if (dist < 1e-12) {
+        return 0.0;
+    }
+    const double mu = kGravitationalConstant * gravityMultiplier * (bodies_[0].mass + bodies_[index].mass);
+    if (mu <= 0.0) {
+        return 0.0;
+    }
+    const double h = r.x * v.y - r.y * v.x;
+    const glm::dvec2 vCrossH(v.y * h, -v.x * h);
+    const glm::dvec2 eccVec = vCrossH / mu - (r / dist);
+    return glm::length(eccVec);
+}
+
 void SolarSystem::integrate(double dt) {
     std::vector<glm::dvec2> oldAccelerations;
     oldAccelerations.reserve(bodies_.size());
@@ -392,6 +494,16 @@ void SolarSystem::addTrailPoint() {
             }
         }
     }
+}
+
+void SolarSystem::recordTelemetrySample() {
+    if (selectedBody < 0 || static_cast<std::size_t>(selectedBody) >= bodies_.size()) {
+        return;
+    }
+    const std::size_t idx = static_cast<std::size_t>(selectedBody);
+    pushSample(telemetry_.distanceAu, static_cast<float>(distanceToPrimaryAu(idx)), kMaxTelemetryPoints);
+    pushSample(telemetry_.speedKmS, static_cast<float>(relativeSpeedKmPerS(idx)), kMaxTelemetryPoints);
+    pushSample(telemetry_.energyDriftPpm, static_cast<float>(relativeEnergyDriftPpm()), kMaxTelemetryPoints);
 }
 
 } // namespace viazel

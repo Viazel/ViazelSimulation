@@ -72,6 +72,7 @@ int main() {
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
         const ImVec2 displaySize = ImGui::GetIO().DisplaySize;
+        viazel::handleKeyboardShortcuts(system);
         renderer.handleCanvasInput(system, displaySize);
         system.update(deltaTime);
         renderer.draw(system, displaySize, currentTime);

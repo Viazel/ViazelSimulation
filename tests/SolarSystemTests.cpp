@@ -159,6 +159,36 @@ void testAddRemoveAndCollisionMerge() {
     expect(system.bodies().size() == initialCount, "Count should return to initialCount");
 }
 
+void testTimeReversibilityAndOsculatingElements() {
+    viazel::SolarSystem system;
+    const double oscA = system.osculatingSemiMajorAxisAu(3);
+    const double oscE = system.osculatingEccentricity(3);
+    expect(std::abs(oscA - 1.0) < 0.01, "Earth osculating semi-major axis should be ~1.0 AU");
+    expect(std::abs(oscE - 0.0167) < 0.005, "Earth osculating eccentricity should be ~0.0167");
+
+    const glm::dvec2 startEarth = system.bodies()[3].position;
+    system.daysPerSecond = 365.256363004F;
+    for (int i = 0; i < 40; ++i) {
+        system.update(0.02);
+    }
+    expect(system.telemetry().distanceAu.size() > 5,
+           "Telemetry history should accumulate samples during simulation");
+
+    system.reverseTime = true;
+    for (int i = 0; i < 40; ++i) {
+        system.update(0.02);
+    }
+    const double returnError = glm::length(system.bodies()[3].position - startEarth);
+    expect(returnError < 1e-6, "Verlet integration should be time-reversible");
+
+    system.paused = true;
+    system.reverseTime = false;
+    const double yearsBeforeStep = system.simulationYears();
+    system.stepDays(1.0);
+    expect(system.simulationYears() > yearsBeforeStep,
+           "stepDays should advance simulation even when paused");
+}
+
 } // namespace
 
 int main() {
@@ -169,6 +199,7 @@ int main() {
     testCameraStateDefaultsAndRecenter();
     testPresetsAndGravityMultiplier();
     testAddRemoveAndCollisionMerge();
+    testTimeReversibilityAndOsculatingElements();
 
     if (failures == 0) {
         std::cout << "All SolarSystemTests passed.\n";
