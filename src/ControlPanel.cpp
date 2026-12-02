@@ -103,6 +103,9 @@ void handleKeyboardShortcuts(SolarSystem& system) {
     if (ImGui::IsKeyPressed(ImGuiKey_V, false)) {
         system.showVelocityVector = !system.showVelocityVector;
     }
+    if (ImGui::IsKeyPressed(ImGuiKey_H, false)) {
+        system.hideControlPanel = !system.hideControlPanel;
+    }
 
     constexpr std::array<ImGuiKey, 9> kNumberKeys = {
         ImGuiKey_1, ImGuiKey_2, ImGuiKey_3, ImGuiKey_4, ImGuiKey_5,
@@ -116,6 +119,28 @@ void handleKeyboardShortcuts(SolarSystem& system) {
 }
 
 void drawControls(SolarSystem& system) {
+    if (system.hideControlPanel) {
+        ImGui::SetNextWindowPos(ImVec2(18.0F, 18.0F), ImGuiCond_Always);
+        ImGui::SetNextWindowSize(ImVec2(0.0F, 0.0F), ImGuiCond_Always);
+        ImGui::Begin("HudMinimal", nullptr,
+                     ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse |
+                     ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoTitleBar |
+                     ImGuiWindowFlags_AlwaysAutoResize);
+        ImGui::TextColored(ImVec4(0.38F, 0.83F, 1.0F, 1.0F), "ATELIER ORBITAL");
+        ImGui::SameLine();
+        ImGui::Text("| %.2f ans", system.simulationYears());
+        ImGui::SameLine();
+        if (ImGui::Button(system.paused ? "Reprendre" : "Pause")) {
+            system.paused = !system.paused;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Panneau [H]")) {
+            system.hideControlPanel = false;
+        }
+        ImGui::End();
+        return;
+    }
+
     ImGui::SetNextWindowPos(ImVec2(18.0F, 18.0F), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(kLeftPanelWidth - 36.0F, 0.0F), ImGuiCond_Always);
     ImGui::Begin("Gravitation", nullptr,
@@ -124,6 +149,10 @@ void drawControls(SolarSystem& system) {
                  ImGuiWindowFlags_AlwaysAutoResize);
 
     ImGui::TextColored(ImVec4(0.38F, 0.83F, 1.0F, 1.0F), "ATELIER ORBITAL");
+    ImGui::SameLine(kLeftPanelWidth - 114.0F);
+    if (ImGui::SmallButton("HUD [H]")) {
+        system.hideControlPanel = true;
+    }
     ImGui::TextUnformatted(presetLabel(system.preset()));
     ImGui::Separator();
 
@@ -205,6 +234,7 @@ void drawControls(SolarSystem& system) {
 
             ImGui::Checkbox("Trajectoires simulees", &system.showTrails);
             ImGui::Checkbox("Orbits de reference", &system.showOrbitGuides);
+            ImGui::Checkbox("Grille polaire (AU)", &system.showPolarGrid);
             ImGui::Checkbox("Vecteur gravite g", &system.showGravityVector);
             ImGui::Checkbox("Vecteur vitesse v", &system.showVelocityVector);
             ImGui::Checkbox("Collisions / Fusion", &system.enableCollisions);
@@ -344,7 +374,7 @@ void drawControls(SolarSystem& system) {
 
             ImGui::Separator();
             ImGui::TextDisabled("RACCOURCIS CLAVIER");
-            ImGui::TextWrapped("Espace: Pause | R: Reset | C: Recentrer | F: Suivre | T: Traces | G: g | V: v | 1-9: Astre");
+            ImGui::TextWrapped("Espace: Pause | R: Reset | C: Recentrer | F: Suivre | T: Traces | G: g | V: v | H: HUD | 1-9: Astre");
             ImGui::EndTabItem();
         }
         ImGui::EndTabBar();

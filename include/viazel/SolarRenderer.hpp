@@ -34,6 +34,8 @@ private:
     static ImU32 withAlpha(Color color, int alpha);
     static void drawStarBody(ImDrawList* draw, const ImVec2& center, float radius,
                              Color color, double time);
+    static void drawPlanetaryRings(ImDrawList* draw, const ImVec2& center, float radius,
+                                   Color color, float tiltRadians);
     static void drawArrow(ImDrawList* draw, const ImVec2& from, const ImVec2& to,
                           ImU32 color, float thickness);
 
@@ -46,6 +48,8 @@ private:
     ImVec2 slingshotStartScreen_{0.0F, 0.0F};
     ImVec2 slingshotCurrentScreen_{0.0F, 0.0F};
     glm::dvec2 slingshotWorldPos_{0.0, 0.0};
+
+    int hoveredBody_ = -1;
 };
 
 } // namespace viazel
