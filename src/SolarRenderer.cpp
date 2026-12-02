@@ -2,9 +2,16 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <limits>
 
 namespace viazel {
+
+namespace {
+
+constexpr double kSlingshotAuPerYearPerPixel = 0.065;
+
+} // namespace
 
 glm::dvec2 ViewportProjection::normalizeWorld(const glm::dvec2& position) const {
     const glm::dvec2 relative = position - primaryPosition;
@@ -71,7 +78,7 @@ ViewportProjection SolarRenderer::computeProjection(const SolarSystem& system,
     const auto& bodies = system.bodies();
     if (!bodies.empty()) {
         proj.primaryPosition = bodies[0].position;
-        double maxAU = 1.0;
+        double maxAU = 5.0;
         for (const Body& body : bodies) {
             maxAU = std::max(maxAU, body.semiMajorAxis);
             maxAU = std::max(maxAU, glm::length(body.position - bodies[0].position));
@@ -91,6 +98,7 @@ void SolarRenderer::handleCanvasInput(SolarSystem& system, const ImVec2& display
     if (io.WantCaptureMouse) {
         isDragging_ = false;
         dragMoved_ = false;
+        isSlingshotDragging_ = false;
         return;
     }
 
@@ -107,6 +115,63 @@ void SolarRenderer::handleCanvasInput(SolarSystem& system, const ImVec2& display
         system.camera.followSelected = false;
         system.camera.panOffset.x += static_cast<double>(io.MouseDelta.x) / static_cast<double>(proj.maxRadius);
         system.camera.panOffset.y += static_cast<double>(io.MouseDelta.y) / static_cast<double>(proj.maxRadius);
+    }
+
+    if (system.sandbox.slingshotActive) {
+        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+            isSlingshotDragging_ = true;
+            slingshotStartScreen_ = io.MousePos;
+            slingshotCurrentScreen_ = io.MousePos;
+            slingshotWorldPos_ = proj.unmapPoint(io.MousePos);
+        }
+        if (isSlingshotDragging_ && ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+            slingshotCurrentScreen_ = io.MousePos;
+        }
+        if (isSlingshotDragging_ && ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
+            const float dx = slingshotCurrentScreen_.x - slingshotStartScreen_.x;
+            const float dy = slingshotCurrentScreen_.y - slingshotStartScreen_.y;
+            const float dragPixels = std::sqrt(dx * dx + dy * dy);
+
+            glm::dvec2 launchVelocity(0.0);
+            if (system.sandbox.autoCircularOrbit || dragPixels < 6.0F) {
+                launchVelocity = system.circularOrbitVelocity(slingshotWorldPos_);
+            } else {
+                const glm::dvec2 primaryVel = system.bodies().empty()
+                    ? glm::dvec2(0.0)
+                    : system.bodies()[0].velocity;
+                launchVelocity = primaryVel + glm::dvec2(
+                    static_cast<double>(dx) * kSlingshotAuPerYearPerPixel,
+                    static_cast<double>(-dy) * kSlingshotAuPerYearPerPixel);
+            }
+
+            const std::string bodyName = system.sandbox.name[0] != '\0'
+                ? std::string(system.sandbox.name.data())
+                : std::string("Astre libre");
+            const double massSolar =
+                static_cast<double>(system.sandbox.massEarthMasses) / kEarthMassesPerSolarMass;
+            const double distAu = system.bodies().empty()
+                ? 0.0
+                : glm::length(slingshotWorldPos_ - system.bodies()[0].position);
+
+            Body newBody{
+                bodyName,
+                massSolar > 0.05 ? "Etoile" : "Planete",
+                massSolar,
+                distAu,
+                0.0,
+                0.0,
+                0.0,
+                slingshotWorldPos_,
+                launchVelocity,
+                system.sandbox.color,
+                system.sandbox.visualRadius,
+                {}
+            };
+            const std::size_t newIndex = system.addBody(std::move(newBody));
+            system.selectedBody = static_cast<int>(newIndex);
+            isSlingshotDragging_ = false;
+        }
+        return;
     }
 
     if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
@@ -176,7 +241,7 @@ void SolarRenderer::draw(const SolarSystem& system, const ImVec2& displaySize, d
     if (system.showOrbitGuides) {
         for (std::size_t i = 1; i < bodies.size(); ++i) {
             const Body& body = bodies[i];
-            if (body.semiMajorAxis <= 0.0) {
+            if (body.semiMajorAxis <= 0.0 || body.type == "Etoile") {
                 continue;
             }
             const bool isEarth = body.name == "Terre";
@@ -204,7 +269,7 @@ void SolarRenderer::draw(const SolarSystem& system, const ImVec2& displaySize, d
     }
 
     if (system.showTrails) {
-        for (std::size_t i = 1; i < bodies.size(); ++i) {
+        for (std::size_t i = 0; i < bodies.size(); ++i) {
             const auto& trail = bodies[i].trail;
             if (trail.size() < 2) {
                 continue;
@@ -220,12 +285,12 @@ void SolarRenderer::draw(const SolarSystem& system, const ImVec2& displaySize, d
         }
     }
 
-    if (system.selectedBody > 0 &&
+    if (system.selectedBody >= 0 &&
         static_cast<std::size_t>(system.selectedBody) < bodies.size()) {
         const std::size_t index = static_cast<std::size_t>(system.selectedBody);
         const ImVec2 from = proj.mapPoint(bodies[index].position);
 
-        if (system.showGravityVector) {
+        if (system.showGravityVector && (index > 0 || bodies.size() > 1)) {
             const glm::dvec2 acceleration = system.acceleration(index);
             const double magnitude = glm::length(acceleration);
             if (magnitude > 0.0) {
@@ -239,7 +304,7 @@ void SolarRenderer::draw(const SolarSystem& system, const ImVec2& displaySize, d
             }
         }
 
-        if (system.showVelocityVector) {
+        if (system.showVelocityVector && index > 0) {
             const glm::dvec2 relVelocity = bodies[index].velocity - bodies[0].velocity;
             const double speed = glm::length(relVelocity);
             if (speed > 0.0) {
@@ -254,35 +319,61 @@ void SolarRenderer::draw(const SolarSystem& system, const ImVec2& displaySize, d
         }
     }
 
-    const ImVec2 sunPos = proj.mapPoint(bodies[0].position);
-    if (system.selectedBody == 0) {
-        draw->AddCircle(sunPos, bodies[0].visualRadius + 6.0F, IM_COL32(255, 255, 255, 180), 32, 1.4F);
-    }
-    drawSun(draw, sunPos, bodies[0].visualRadius, time);
-    draw->AddText(ImVec2(sunPos.x + 18.0F, sunPos.y + 12.0F),
-                  IM_COL32(255, 210, 115, 255), bodies[0].name.c_str());
-
-    for (std::size_t i = 1; i < bodies.size(); ++i) {
+    for (std::size_t i = 0; i < bodies.size(); ++i) {
         const ImVec2 point = proj.mapPoint(bodies[i].position);
         const float radius = bodies[i].visualRadius;
         if (static_cast<int>(i) == system.selectedBody) {
             draw->AddCircle(point, radius + 5.0F, IM_COL32(255, 255, 255, 180), 32, 1.4F);
         }
-        draw->AddCircleFilled(point, radius + 3.0F, withAlpha(bodies[i].color, 36), 32);
-        draw->AddCircleFilled(point, radius, toImU32(bodies[i].color), 32);
-        draw->AddCircle(point, radius, withAlpha(bodies[i].color, 220), 32, 1.0F);
+        if (bodies[i].type == "Etoile") {
+            drawStarBody(draw, point, radius, bodies[i].color, time);
+        } else {
+            draw->AddCircleFilled(point, radius + 3.0F, withAlpha(bodies[i].color, 36), 32);
+            draw->AddCircleFilled(point, radius, toImU32(bodies[i].color), 32);
+            draw->AddCircle(point, radius, withAlpha(bodies[i].color, 220), 32, 1.0F);
+        }
         draw->AddText(ImVec2(point.x + radius + 6.0F, point.y - 7.0F),
                       static_cast<int>(i) == system.selectedBody
                           ? IM_COL32(245, 249, 255, 255)
-                          : IM_COL32(150, 169, 195, 205),
+                          : (bodies[i].type == "Etoile"
+                                 ? toImU32(bodies[i].color)
+                                 : IM_COL32(150, 169, 195, 205)),
                       bodies[i].name.c_str());
     }
 
-    const char* scaleLabel = (system.camera.scaleMode == ScaleMode::Logarithmic)
-        ? "ECHELLE LOGARITHMIQUE  |  CLIC: SELECTION  |  GLISSER: PAN"
-        : "ECHELLE LINEAIRE  |  CLIC: SELECTION  |  GLISSER: PAN";
+    if (isSlingshotDragging_) {
+        draw->AddCircleFilled(slingshotStartScreen_, system.sandbox.visualRadius,
+                              withAlpha(system.sandbox.color, 180), 24);
+        draw->AddCircle(slingshotStartScreen_, system.sandbox.visualRadius + 4.0F,
+                        IM_COL32(255, 255, 255, 200), 24, 1.3F);
+        const float dx = slingshotCurrentScreen_.x - slingshotStartScreen_.x;
+        const float dy = slingshotCurrentScreen_.y - slingshotStartScreen_.y;
+        const float dragLen = std::sqrt(dx * dx + dy * dy);
+        if (dragLen >= 6.0F && !system.sandbox.autoCircularOrbit) {
+            drawArrow(draw, slingshotStartScreen_, slingshotCurrentScreen_,
+                      IM_COL32(95, 224, 255, 240), 2.0F);
+            const double speedKmS = static_cast<double>(dragLen)
+                * kSlingshotAuPerYearPerPixel * kKilometersPerAuPerYear;
+            char label[64];
+            std::snprintf(label, sizeof(label), "%.1f km/s", speedKmS);
+            draw->AddText(ImVec2(slingshotCurrentScreen_.x + 8.0F, slingshotCurrentScreen_.y - 12.0F),
+                          IM_COL32(180, 245, 255, 255), label);
+        } else {
+            draw->AddText(ImVec2(slingshotStartScreen_.x + 12.0F, slingshotStartScreen_.y - 12.0F),
+                          IM_COL32(180, 245, 255, 255), "Orbite circulaire auto");
+        }
+    }
+
+    const char* footerText = system.sandbox.slingshotActive
+        ? "MODE BAC A SABLE: CLIC-GLISSER POUR LANCER UN ASTRE"
+        : (system.camera.scaleMode == ScaleMode::Logarithmic
+               ? "ECHELLE LOGARITHMIQUE  |  CLIC: SELECTION  |  GLISSER: PAN"
+               : "ECHELLE LINEAIRE  |  CLIC: SELECTION  |  GLISSER: PAN");
     draw->AddText(ImVec2(displaySize.x - 430.0F, displaySize.y - 28.0F),
-                  IM_COL32(129, 150, 181, 190), scaleLabel);
+                  system.sandbox.slingshotActive
+                      ? IM_COL32(120, 235, 255, 225)
+                      : IM_COL32(129, 150, 181, 190),
+                  footerText);
 }
 
 ImU32 SolarRenderer::toImU32(Color color) {
@@ -293,13 +384,14 @@ ImU32 SolarRenderer::withAlpha(Color color, int alpha) {
     return IM_COL32(color.r, color.g, color.b, std::clamp(alpha, 0, 255));
 }
 
-void SolarRenderer::drawSun(ImDrawList* draw, const ImVec2& center, float radius, double time) {
+void SolarRenderer::drawStarBody(ImDrawList* draw, const ImVec2& center, float radius,
+                                 Color color, double time) {
     const float pulse = 1.0F + 0.035F * static_cast<float>(std::sin(time * 2.0));
-    draw->AddCircleFilled(center, radius * 2.0F * pulse, IM_COL32(255, 142, 43, 26), 48);
-    draw->AddCircleFilled(center, radius * 1.5F * pulse, IM_COL32(255, 175, 58, 42), 48);
-    draw->AddCircleFilled(center, radius * pulse, IM_COL32(255, 190, 71, 255), 48);
+    draw->AddCircleFilled(center, radius * 2.0F * pulse, withAlpha(color, 26), 48);
+    draw->AddCircleFilled(center, radius * 1.5F * pulse, withAlpha(color, 45), 48);
+    draw->AddCircleFilled(center, radius * pulse, toImU32(color), 48);
     draw->AddCircleFilled(ImVec2(center.x - radius * 0.28F, center.y - radius * 0.28F),
-                          radius * 0.35F, IM_COL32(255, 239, 177, 235), 24);
+                          radius * 0.35F, IM_COL32(255, 248, 225, 225), 24);
 }
 
 void SolarRenderer::drawArrow(ImDrawList* draw, const ImVec2& from, const ImVec2& to,

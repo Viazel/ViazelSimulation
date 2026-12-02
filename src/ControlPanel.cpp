@@ -2,7 +2,35 @@
 
 #include "imgui.h"
 
+#include <array>
+
 namespace viazel {
+
+namespace {
+
+const char* presetLabel(SimulationPreset preset) {
+    switch (preset) {
+    case SimulationPreset::SolarSystemFull:
+        return "Systeme solaire complet";
+    case SimulationPreset::InnerSolarSystem:
+        return "Systeme solaire interne";
+    case SimulationPreset::BinaryStar:
+        return "Etoile binaire";
+    case SimulationPreset::CometEncounter:
+        return "Passage de comete";
+    }
+    return "Systeme solaire complet";
+}
+
+constexpr std::array<Color, 5> kSandboxColors = {{
+    Color{120, 235, 255, 255},
+    Color{255, 132, 108, 255},
+    Color{154, 240, 148, 255},
+    Color{245, 206, 105, 255},
+    Color{202, 152, 255, 255}
+}};
+
+} // namespace
 
 void setupStyle() {
     ImGuiStyle& style = ImGui::GetStyle();
@@ -32,31 +60,52 @@ void drawControls(SolarSystem& system) {
                  ImGuiWindowFlags_AlwaysAutoResize);
 
     ImGui::TextColored(ImVec4(0.38F, 0.83F, 1.0F, 1.0F), "ATELIER ORBITAL");
-    ImGui::TextUnformatted("Le systeme solaire");
+    ImGui::TextUnformatted(presetLabel(system.preset()));
     ImGui::Separator();
-    ImGui::TextDisabled("GRAVITATION UNIVERSELLE");
-    ImGui::Text("F = G  m1 m2 / r^2");
-    ImGui::TextWrapped("Chaque corps attire tous les autres. Les orbites emergent de cette force.");
-    ImGui::Spacing();
+
+    ImGui::TextDisabled("SCENARIO");
+    ImGui::SetNextItemWidth(-1.0F);
+    if (ImGui::BeginCombo("##preset", presetLabel(system.preset()))) {
+        const std::array<SimulationPreset, 4> presets = {
+            SimulationPreset::SolarSystemFull,
+            SimulationPreset::InnerSolarSystem,
+            SimulationPreset::BinaryStar,
+            SimulationPreset::CometEncounter
+        };
+        for (SimulationPreset candidate : presets) {
+            const bool selected = system.preset() == candidate;
+            if (ImGui::Selectable(presetLabel(candidate), selected)) {
+                system.setPreset(candidate);
+            }
+            if (selected) {
+                ImGui::SetItemDefaultFocus();
+            }
+        }
+        ImGui::EndCombo();
+    }
 
     if (system.paused) {
-        if (ImGui::Button("Reprendre", ImVec2(138.0F, 38.0F))) {
+        if (ImGui::Button("Reprendre", ImVec2(138.0F, 36.0F))) {
             system.paused = false;
         }
-    } else if (ImGui::Button("Pause", ImVec2(138.0F, 38.0F))) {
+    } else if (ImGui::Button("Pause", ImVec2(138.0F, 36.0F))) {
         system.paused = true;
     }
     ImGui::SameLine();
-    if (ImGui::Button("Reinitialiser", ImVec2(132.0F, 38.0F))) {
+    if (ImGui::Button("Reinitialiser", ImVec2(132.0F, 36.0F))) {
         system.reset();
     }
 
-    ImGui::SliderFloat("Jours / seconde", &system.daysPerSecond, 1.0F, 3650.0F, "%.0f j/s");
+    ImGui::SliderFloat("Jours / s", &system.daysPerSecond, 1.0F, 3650.0F, "%.0f j/s");
     ImGui::SliderFloat("Zoom", &system.camera.zoom, kMinZoom, kMaxZoom, "%.2fx",
                        ImGuiSliderFlags_Logarithmic);
 
+    float gravityFloat = static_cast<float>(system.gravityMultiplier);
+    if (ImGui::SliderFloat("Gravite G", &gravityFloat, 0.1F, 3.0F, "%.2fx")) {
+        system.gravityMultiplier = static_cast<double>(gravityFloat);
+    }
+
     int scaleIndex = (system.camera.scaleMode == ScaleMode::Logarithmic) ? 0 : 1;
-    ImGui::TextDisabled("ECHELLE & CAMERA");
     if (ImGui::RadioButton("Logarithmique", &scaleIndex, 0)) {
         system.camera.scaleMode = ScaleMode::Logarithmic;
     }
@@ -75,6 +124,42 @@ void drawControls(SolarSystem& system) {
     ImGui::Checkbox("Orbits de reference", &system.showOrbitGuides);
     ImGui::Checkbox("Vecteur gravite g", &system.showGravityVector);
     ImGui::Checkbox("Vecteur vitesse v", &system.showVelocityVector);
+    ImGui::Checkbox("Collisions / Fusion", &system.enableCollisions);
+
+    if (ImGui::CollapsingHeader("Bac a sable (Ajouter un astre)")) {
+        ImGui::InputText("Nom", system.sandbox.name.data(), system.sandbox.name.size());
+        ImGui::SliderFloat("Masse (Terres)", &system.sandbox.massEarthMasses,
+                           0.001F, 333000.0F, "%.3g", ImGuiSliderFlags_Logarithmic);
+        ImGui::SliderFloat("Rayon visuel", &system.sandbox.visualRadius, 3.0F, 15.0F, "%.1f px");
+
+        ImGui::TextDisabled("Couleur");
+        for (std::size_t i = 0; i < kSandboxColors.size(); ++i) {
+            if (i > 0) {
+                ImGui::SameLine();
+            }
+            const Color& c = kSandboxColors[i];
+            const ImVec4 colVec(c.r / 255.0F, c.g / 255.0F, c.b / 255.0F, 1.0F);
+            ImGui::PushID(static_cast<int>(i));
+            if (ImGui::ColorButton("##palette", colVec, ImGuiColorEditFlags_NoTooltip, ImVec2(24, 24))) {
+                system.sandbox.color = c;
+            }
+            ImGui::PopID();
+        }
+
+        ImGui::Checkbox("Orbite circulaire auto", &system.sandbox.autoCircularOrbit);
+
+        const bool active = system.sandbox.slingshotActive;
+        if (active) {
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18F, 0.58F, 0.45F, 1.0F));
+        }
+        if (ImGui::Button(active ? "Desactiver le mode Slingshot" : "Lancer par clic-glisser",
+                          ImVec2(-1.0F, 0.0F))) {
+            system.sandbox.slingshotActive = !system.sandbox.slingshotActive;
+        }
+        if (active) {
+            ImGui::PopStyleColor();
+        }
+    }
 
     ImGui::Spacing();
     ImGui::Separator();
@@ -99,34 +184,36 @@ void drawControls(SolarSystem& system) {
             ImGui::EndCombo();
         }
 
-        const Body& selected = bodies[static_cast<std::size_t>(system.selectedBody)];
+        const Body& selected = bodies[selectedIndex];
         ImGui::Spacing();
-        ImGui::TextColored(ImVec4(0.57F, 0.82F, 1.0F, 1.0F), "%s", selected.name.c_str());
-        if (system.selectedBody == 0) {
+        ImGui::TextColored(ImVec4(0.57F, 0.82F, 1.0F, 1.0F), "%s (%s)",
+                           selected.name.c_str(), selected.type.c_str());
+        if (selectedIndex == 0) {
             ImGui::Text("Masse : %.3g masses solaires", selected.mass);
-            ImGui::Text("Centre de masse du systeme");
+            ImGui::Text("Astre principal du repere");
         } else {
-            const std::size_t idx = static_cast<std::size_t>(system.selectedBody);
-            const double distance = system.distanceToPrimaryAu(idx);
-            const double speed = system.relativeSpeedKmPerS(idx);
+            const double distance = system.distanceToPrimaryAu(selectedIndex);
+            const double speed = system.relativeSpeedKmPerS(selectedIndex);
             const double period = system.orbitalPeriodYears(selected);
             const double massEarths = selected.mass * kEarthMassesPerSolarMass;
-            const glm::dvec2 gravity = system.acceleration(idx);
-            ImGui::Text("Distance au Soleil : %.3f AU", distance);
+            const glm::dvec2 gravity = system.acceleration(selectedIndex);
+            ImGui::Text("Distance primaire : %.3f AU", distance);
             ImGui::Text("Vitesse orbitale : %.2f km/s", speed);
             ImGui::Text("Masse : %.3g masses terrestres", massEarths);
-            ImGui::Text("Excentricite : %.4f", selected.eccentricity);
-            ImGui::Text("Periode de Kepler : %.2f ans", period);
+            if (selected.semiMajorAxis > 0.0) {
+                ImGui::Text("Periode de Kepler : %.2f ans", period);
+            }
             ImGui::Text("Acceleration : %.3g AU/an^2", glm::length(gravity));
         }
-    }
-    ImGui::Text("Temps simule : %.2f ans", system.simulationYears());
 
-    ImGui::Spacing();
-    ImGui::Separator();
-    ImGui::TextDisabled("UN MODELE A L'ECHELLE");
-    ImGui::TextWrapped("Molette pour zoomer, glisser pour deplacer la camera, clic sur un astre pour le selectionner.");
-    ImGui::TextDisabled("OpenGL 4.1  |  GLAD + GLM");
+        if (bodies.size() > 1 && selectedIndex > 0) {
+            if (ImGui::Button("Supprimer cet astre", ImVec2(-1.0F, 0.0F))) {
+                system.removeBody(selectedIndex);
+            }
+        }
+    }
+    ImGui::Text("Temps simule : %.2f ans  |  Corps : %zu",
+                system.simulationYears(), system.bodies().size());
 
     ImGui::End();
 }
