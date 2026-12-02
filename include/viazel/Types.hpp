@@ -18,6 +18,25 @@ inline constexpr double kSecondsPerYear = kDaysPerYear * kSecondsPerDay;
 inline constexpr double kKilometersPerAuPerYear = 4.74047;
 inline constexpr double kEarthMassesPerSolarMass = 332946.0;
 inline constexpr float kLeftPanelWidth = 330.0F;
+inline constexpr float kMinZoom = 0.25F;
+inline constexpr float kMaxZoom = 25.0F;
+
+enum class ScaleMode {
+    Logarithmic,
+    Linear
+};
+
+struct CameraState {
+    float zoom = 1.0F;
+    glm::dvec2 panOffset{0.0, 0.0};
+    ScaleMode scaleMode = ScaleMode::Logarithmic;
+    bool followSelected = false;
+
+    void recenter() {
+        panOffset = glm::dvec2(0.0, 0.0);
+        followSelected = false;
+    }
+};
 
 struct Color {
     std::uint8_t r = 255;
