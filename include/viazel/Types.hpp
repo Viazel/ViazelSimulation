@@ -2,6 +2,7 @@
 
 #include <glm/glm.hpp>
 
+#include <array>
 #include <cstdint>
 #include <deque>
 #include <string>
@@ -26,6 +27,13 @@ enum class ScaleMode {
     Linear
 };
 
+enum class SimulationPreset {
+    SolarSystemFull,
+    InnerSolarSystem,
+    BinaryStar,
+    CometEncounter
+};
+
 struct CameraState {
     float zoom = 1.0F;
     glm::dvec2 panOffset{0.0, 0.0};
@@ -45,6 +53,15 @@ struct Color {
     std::uint8_t a = 255;
 
     constexpr bool operator==(const Color&) const = default;
+};
+
+struct SandboxDraft {
+    bool slingshotActive = false;
+    bool autoCircularOrbit = false;
+    std::array<char, 32> name{{"Astre libre"}};
+    float massEarthMasses = 1.0F;
+    float visualRadius = 5.5F;
+    Color color{120, 235, 255, 255};
 };
 
 struct Body {
