@@ -36,9 +36,24 @@ target_link_libraries(imgui PUBLIC
     OpenGL::GL
 )
 
+# Core simulation library (headless, testable without OpenGL/ImGui)
+add_library(viazel_core STATIC
+    src/SolarSystem.cpp
+)
+
+target_include_directories(viazel_core PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+
+target_link_libraries(viazel_core PUBLIC
+    glm::glm
+)
+
 # Application
 add_executable(learn
     src/main.cpp
+    src/SolarRenderer.cpp
+    src/ControlPanel.cpp
     src/glad.c
 )
 
@@ -47,6 +62,33 @@ target_include_directories(learn PRIVATE
 )
 
 target_link_libraries(learn PRIVATE
+    viazel_core
     imgui
     glm::glm
 )
+
+# Compiler warnings for project targets
+foreach(target_name IN ITEMS viazel_core learn)
+    if(MSVC)
+        target_compile_options(${target_name} PRIVATE /W4)
+    else()
+        target_compile_options(${target_name} PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+endforeach()
+
+# Tests
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(viazel_tests
+        tests/SolarSystemTests.cpp
+    )
+    target_link_libraries(viazel_tests PRIVATE
+        viazel_core
+    )
+    if(MSVC)
+        target_compile_options(viazel_tests PRIVATE /W4)
+    else()
+        target_compile_options(viazel_tests PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+    add_test(NAME SolarSystemTests COMMAND viazel_tests)
+endif()
