@@ -102,6 +102,63 @@ void testCameraStateDefaultsAndRecenter() {
     expect(!system.camera.followSelected, "Recenter should disable followSelected");
 }
 
+void testPresetsAndGravityMultiplier() {
+    viazel::SolarSystem system;
+    const glm::dvec2 baseEarthAccel = system.acceleration(3);
+    system.gravityMultiplier = 2.0;
+    const glm::dvec2 doubledEarthAccel = system.acceleration(3);
+    expect(glm::length(doubledEarthAccel - baseEarthAccel * 2.0) < 1e-9,
+           "Doubling gravityMultiplier should double gravitational acceleration");
+
+    system.setPreset(viazel::SimulationPreset::InnerSolarSystem);
+    expect(system.bodies().size() == 5, "InnerSolarSystem preset should have 5 bodies");
+
+    system.setPreset(viazel::SimulationPreset::BinaryStar);
+    expect(system.bodies().size() == 4, "BinaryStar preset should have 4 bodies");
+    const double initialEnergy = system.totalEnergy();
+    system.daysPerSecond = 180.0F;
+    for (int i = 0; i < 100; ++i) {
+        system.update(0.02);
+    }
+    const double drift = std::abs(system.totalEnergy() - initialEnergy) / std::abs(initialEnergy);
+    expect(drift < 1e-4, "BinaryStar preset should conserve energy");
+
+    system.setPreset(viazel::SimulationPreset::CometEncounter);
+    expect(system.bodies().size() == 7, "CometEncounter preset should have 7 bodies");
+}
+
+void testAddRemoveAndCollisionMerge() {
+    viazel::SolarSystem system;
+    system.setPreset(viazel::SimulationPreset::InnerSolarSystem);
+    const std::size_t initialCount = system.bodies().size();
+
+    viazel::Body asteroid1{"Asteroide-1", "Planete", 2.0e-5, 2.0, 0.0, 0.0, 0.0,
+                           glm::dvec2(2.0, 0.0), glm::dvec2(0.0, 4.0),
+                           viazel::Color{200, 200, 200, 255}, 5.0F, {}};
+    viazel::Body asteroid2{"Asteroide-2", "Planete", 1.0e-5, 2.0, 0.0, 0.0, 0.0,
+                           glm::dvec2(2.005, 0.0), glm::dvec2(0.0, 1.0),
+                           viazel::Color{200, 200, 200, 255}, 5.0F, {}};
+
+    const std::size_t idx1 = system.addBody(asteroid1);
+    const std::size_t idx2 = system.addBody(asteroid2);
+    expect(system.bodies().size() == initialCount + 2, "addBody should append two bodies");
+    expect(idx2 == idx1 + 1, "Added body indices should increment");
+
+    system.enableCollisions = true;
+    system.daysPerSecond = 1.0F;
+    system.update(0.001);
+    expect(system.bodies().size() == initialCount + 1,
+           "Colliding bodies should merge when enableCollisions is true");
+
+    const viazel::Body& merged = system.bodies().back();
+    expect(std::abs(merged.mass - 3.0e-5) < 1e-12, "Merged body should conserve total mass");
+    expect(std::abs(merged.velocity.y - 3.0) < 0.05,
+           "Merged body should approximately conserve y momentum");
+
+    expect(system.removeBody(system.bodies().size() - 1), "removeBody should remove last body");
+    expect(system.bodies().size() == initialCount, "Count should return to initialCount");
+}
+
 } // namespace
 
 int main() {
@@ -110,6 +167,8 @@ int main() {
     testEnergyAndMomentumConservation();
     testResetRestoresInitialState();
     testCameraStateDefaultsAndRecenter();
+    testPresetsAndGravityMultiplier();
+    testAddRemoveAndCollisionMerge();
 
     if (failures == 0) {
         std::cout << "All SolarSystemTests passed.\n";
