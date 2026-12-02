@@ -64,9 +64,11 @@ public:
     bool reverseTime = false;
     bool showTrails = true;
     bool showOrbitGuides = true;
+    bool showPolarGrid = false;
     bool showGravityVector = true;
     bool showVelocityVector = false;
     bool enableCollisions = false;
+    bool hideControlPanel = false;
     double gravityMultiplier = 1.0;
     float daysPerSecond = 45.0F;
     int selectedBody = 3;

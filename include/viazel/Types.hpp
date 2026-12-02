@@ -77,6 +77,7 @@ struct Body {
     Color color{};
     float visualRadius = 5.0F;
     std::deque<glm::dvec2> trail;
+    bool hasRings = false;
 };
 
 struct Star {
