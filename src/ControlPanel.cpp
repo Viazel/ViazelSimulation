@@ -52,10 +52,29 @@ void drawControls(SolarSystem& system) {
     }
 
     ImGui::SliderFloat("Jours / seconde", &system.daysPerSecond, 1.0F, 3650.0F, "%.0f j/s");
-    ImGui::SliderFloat("Zoom", &system.zoom, 0.65F, 1.5F, "%.2fx");
+    ImGui::SliderFloat("Zoom", &system.camera.zoom, kMinZoom, kMaxZoom, "%.2fx",
+                       ImGuiSliderFlags_Logarithmic);
+
+    int scaleIndex = (system.camera.scaleMode == ScaleMode::Logarithmic) ? 0 : 1;
+    ImGui::TextDisabled("ECHELLE & CAMERA");
+    if (ImGui::RadioButton("Logarithmique", &scaleIndex, 0)) {
+        system.camera.scaleMode = ScaleMode::Logarithmic;
+    }
+    ImGui::SameLine();
+    if (ImGui::RadioButton("Lineaire", &scaleIndex, 1)) {
+        system.camera.scaleMode = ScaleMode::Linear;
+    }
+
+    ImGui::Checkbox("Suivre l'astre selectionne", &system.camera.followSelected);
+    if (ImGui::Button("Recentrer la vue", ImVec2(-1.0F, 0.0F))) {
+        system.camera.recenter();
+        system.camera.zoom = 1.0F;
+    }
+
     ImGui::Checkbox("Trajectoires simulees", &system.showTrails);
     ImGui::Checkbox("Orbits de reference", &system.showOrbitGuides);
     ImGui::Checkbox("Vecteur gravite g", &system.showGravityVector);
+    ImGui::Checkbox("Vecteur vitesse v", &system.showVelocityVector);
 
     ImGui::Spacing();
     ImGui::Separator();
@@ -106,7 +125,7 @@ void drawControls(SolarSystem& system) {
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::TextDisabled("UN MODELE A L'ECHELLE");
-    ImGui::TextWrapped("Distances, masses et vitesses orbitales approximees. Les tailles des planetes et l'echelle radiale sont accentuees pour rester visibles.");
+    ImGui::TextWrapped("Molette pour zoomer, glisser pour deplacer la camera, clic sur un astre pour le selectionner.");
     ImGui::TextDisabled("OpenGL 4.1  |  GLAD + GLM");
 
     ImGui::End();
