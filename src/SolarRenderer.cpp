@@ -1,9 +1,11 @@
 #include "viazel/SolarRenderer.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <limits>
+#include <vector>
 
 namespace viazel {
 
@@ -67,10 +69,11 @@ SolarRenderer::SolarRenderer() {
 ViewportProjection SolarRenderer::computeProjection(const SolarSystem& system,
                                                     const ImVec2& displaySize) const {
     ViewportProjection proj;
-    proj.center = ImVec2(kLeftPanelWidth + (displaySize.x - kLeftPanelWidth) * 0.51F,
+    const float panelReserve = system.hideControlPanel ? 0.0F : kLeftPanelWidth;
+    proj.center = ImVec2(panelReserve + (displaySize.x - panelReserve) * 0.51F,
                          displaySize.y * 0.53F);
     proj.maxRadius = std::max(150.0F,
-        std::min((displaySize.x - kLeftPanelWidth) * 0.46F, displaySize.y * 0.43F))
+        std::min((displaySize.x - panelReserve) * 0.46F, displaySize.y * 0.43F))
         * system.camera.zoom;
     proj.scaleMode = system.camera.scaleMode;
     proj.panOffset = system.camera.panOffset;
@@ -99,10 +102,31 @@ void SolarRenderer::handleCanvasInput(SolarSystem& system, const ImVec2& display
         isDragging_ = false;
         dragMoved_ = false;
         isSlingshotDragging_ = false;
+        hoveredBody_ = -1;
         return;
     }
 
     const ViewportProjection proj = computeProjection(system, displaySize);
+    const auto& bodies = system.bodies();
+
+    if (!isDragging_ && !isSlingshotDragging_) {
+        int bestHover = -1;
+        float bestHoverDistSq = std::numeric_limits<float>::max();
+        for (std::size_t i = 0; i < bodies.size(); ++i) {
+            const ImVec2 screenPos = proj.mapPoint(bodies[i].position);
+            const float dx = io.MousePos.x - screenPos.x;
+            const float dy = io.MousePos.y - screenPos.y;
+            const float distSq = dx * dx + dy * dy;
+            const float hitRadius = std::max(bodies[i].visualRadius + 8.0F, 14.0F);
+            if (distSq <= hitRadius * hitRadius && distSq < bestHoverDistSq) {
+                bestHoverDistSq = distSq;
+                bestHover = static_cast<int>(i);
+            }
+        }
+        hoveredBody_ = bestHover;
+    } else {
+        hoveredBody_ = -1;
+    }
 
     if (io.MouseWheel != 0.0F) {
         const float factor = std::pow(1.15F, io.MouseWheel);
@@ -136,9 +160,9 @@ void SolarRenderer::handleCanvasInput(SolarSystem& system, const ImVec2& display
             if (system.sandbox.autoCircularOrbit || dragPixels < 6.0F) {
                 launchVelocity = system.circularOrbitVelocity(slingshotWorldPos_);
             } else {
-                const glm::dvec2 primaryVel = system.bodies().empty()
+                const glm::dvec2 primaryVel = bodies.empty()
                     ? glm::dvec2(0.0)
-                    : system.bodies()[0].velocity;
+                    : bodies[0].velocity;
                 launchVelocity = primaryVel + glm::dvec2(
                     static_cast<double>(dx) * kSlingshotAuPerYearPerPixel,
                     static_cast<double>(-dy) * kSlingshotAuPerYearPerPixel);
@@ -149,9 +173,9 @@ void SolarRenderer::handleCanvasInput(SolarSystem& system, const ImVec2& display
                 : std::string("Astre libre");
             const double massSolar =
                 static_cast<double>(system.sandbox.massEarthMasses) / kEarthMassesPerSolarMass;
-            const double distAu = system.bodies().empty()
+            const double distAu = bodies.empty()
                 ? 0.0
-                : glm::length(slingshotWorldPos_ - system.bodies()[0].position);
+                : glm::length(slingshotWorldPos_ - bodies[0].position);
 
             Body newBody{
                 bodyName,
@@ -165,7 +189,8 @@ void SolarRenderer::handleCanvasInput(SolarSystem& system, const ImVec2& display
                 launchVelocity,
                 system.sandbox.color,
                 system.sandbox.visualRadius,
-                {}
+                {},
+                false
             };
             const std::size_t newIndex = system.addBody(std::move(newBody));
             system.selectedBody = static_cast<int>(newIndex);
@@ -195,7 +220,6 @@ void SolarRenderer::handleCanvasInput(SolarSystem& system, const ImVec2& display
 
     if (isDragging_ && ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
         if (!dragMoved_) {
-            const auto& bodies = system.bodies();
             int bestIndex = -1;
             float bestDistSq = std::numeric_limits<float>::max();
             for (std::size_t i = 0; i < bodies.size(); ++i) {
@@ -237,6 +261,39 @@ void SolarRenderer::draw(const SolarSystem& system, const ImVec2& displaySize, d
     }
 
     const ViewportProjection proj = computeProjection(system, displaySize);
+
+    if (system.showPolarGrid) {
+        constexpr std::array<double, 7> kRingsAu = {0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 30.0};
+        const ImU32 gridColor = IM_COL32(110, 145, 195, 34);
+        const ImU32 axisColor = IM_COL32(110, 145, 195, 22);
+        const ImVec2 axisLeft = proj.mapPoint(bodies[0].position - glm::dvec2(proj.maxAU, 0.0));
+        const ImVec2 axisRight = proj.mapPoint(bodies[0].position + glm::dvec2(proj.maxAU, 0.0));
+        const ImVec2 axisDown = proj.mapPoint(bodies[0].position - glm::dvec2(0.0, proj.maxAU));
+        const ImVec2 axisUp = proj.mapPoint(bodies[0].position + glm::dvec2(0.0, proj.maxAU));
+        draw->AddLine(axisLeft, axisRight, axisColor, 1.0F);
+        draw->AddLine(axisDown, axisUp, axisColor, 1.0F);
+
+        for (double ringAu : kRingsAu) {
+            if (ringAu > proj.maxAU * 1.1) {
+                continue;
+            }
+            const ImVec2 originPos = proj.mapPoint(bodies[0].position);
+            const ImVec2 edgePos = proj.mapPoint(bodies[0].position + glm::dvec2(ringAu, 0.0));
+            const float radiusPx = std::abs(edgePos.x - originPos.x);
+            if (radiusPx < 14.0F) {
+                continue;
+            }
+            draw->AddCircle(originPos, radiusPx, gridColor, 96, 1.0F);
+            char ringLabel[24];
+            if (ringAu < 1.0) {
+                std::snprintf(ringLabel, sizeof(ringLabel), "%.1f AU", ringAu);
+            } else {
+                std::snprintf(ringLabel, sizeof(ringLabel), "%.0f AU", ringAu);
+            }
+            draw->AddText(ImVec2(originPos.x + radiusPx + 4.0F, originPos.y - 14.0F),
+                          IM_COL32(130, 165, 210, 110), ringLabel);
+        }
+    }
 
     if (system.showOrbitGuides) {
         for (std::size_t i = 1; i < bodies.size(); ++i) {
@@ -322,8 +379,15 @@ void SolarRenderer::draw(const SolarSystem& system, const ImVec2& displaySize, d
     for (std::size_t i = 0; i < bodies.size(); ++i) {
         const ImVec2 point = proj.mapPoint(bodies[i].position);
         const float radius = bodies[i].visualRadius;
+        if (static_cast<int>(i) == hoveredBody_ && static_cast<int>(i) != system.selectedBody) {
+            draw->AddCircle(point, radius + 4.5F, IM_COL32(120, 220, 255, 135), 32, 1.3F);
+        }
         if (static_cast<int>(i) == system.selectedBody) {
             draw->AddCircle(point, radius + 5.0F, IM_COL32(255, 255, 255, 180), 32, 1.4F);
+        }
+        if (bodies[i].hasRings) {
+            const float tilt = (bodies[i].name == "Uranus") ? 1.15F : -0.35F;
+            drawPlanetaryRings(draw, point, radius, bodies[i].color, tilt);
         }
         if (bodies[i].type == "Etoile") {
             drawStarBody(draw, point, radius, bodies[i].color, time);
@@ -339,6 +403,22 @@ void SolarRenderer::draw(const SolarSystem& system, const ImVec2& displaySize, d
                                  ? toImU32(bodies[i].color)
                                  : IM_COL32(150, 169, 195, 205)),
                       bodies[i].name.c_str());
+    }
+
+    if (hoveredBody_ >= 0 && static_cast<std::size_t>(hoveredBody_) < bodies.size()) {
+        const std::size_t idx = static_cast<std::size_t>(hoveredBody_);
+        const Body& hovered = bodies[idx];
+        ImGui::BeginTooltip();
+        ImGui::TextColored(ImVec4(0.45F, 0.86F, 1.0F, 1.0F), "%s (%s)",
+                           hovered.name.c_str(), hovered.type.c_str());
+        if (idx == 0) {
+            ImGui::Text("Masse : %.3g M_soleil", hovered.mass);
+        } else {
+            ImGui::Text("Distance : %.3f AU", system.distanceToPrimaryAu(idx));
+            ImGui::Text("Vitesse : %.2f km/s", system.relativeSpeedKmPerS(idx));
+            ImGui::Text("Masse : %.3g M_terre", hovered.mass * kEarthMassesPerSolarMass);
+        }
+        ImGui::EndTooltip();
     }
 
     if (isSlingshotDragging_) {
@@ -367,9 +447,9 @@ void SolarRenderer::draw(const SolarSystem& system, const ImVec2& displaySize, d
     const char* footerText = system.sandbox.slingshotActive
         ? "MODE BAC A SABLE: CLIC-GLISSER POUR LANCER UN ASTRE"
         : (system.camera.scaleMode == ScaleMode::Logarithmic
-               ? "ECHELLE LOGARITHMIQUE  |  CLIC: SELECTION  |  GLISSER: PAN"
-               : "ECHELLE LINEAIRE  |  CLIC: SELECTION  |  GLISSER: PAN");
-    draw->AddText(ImVec2(displaySize.x - 430.0F, displaySize.y - 28.0F),
+               ? "ECHELLE LOGARITHMIQUE  |  [H] MASQUER PANNEAU  |  CLIC: SELECTION"
+               : "ECHELLE LINEAIRE  |  [H] MASQUER PANNEAU  |  CLIC: SELECTION");
+    draw->AddText(ImVec2(displaySize.x - 460.0F, displaySize.y - 28.0F),
                   system.sandbox.slingshotActive
                       ? IM_COL32(120, 235, 255, 225)
                       : IM_COL32(129, 150, 181, 190),
@@ -392,6 +472,34 @@ void SolarRenderer::drawStarBody(ImDrawList* draw, const ImVec2& center, float r
     draw->AddCircleFilled(center, radius * pulse, toImU32(color), 48);
     draw->AddCircleFilled(ImVec2(center.x - radius * 0.28F, center.y - radius * 0.28F),
                           radius * 0.35F, IM_COL32(255, 248, 225, 225), 24);
+}
+
+void SolarRenderer::drawPlanetaryRings(ImDrawList* draw, const ImVec2& center, float radius,
+                                       Color color, float tiltRadians) {
+    constexpr int kSegments = 40;
+    const float cosTilt = std::cos(tiltRadians);
+    const float sinTilt = std::sin(tiltRadians);
+    const std::array<std::pair<float, int>, 2> rings = {{
+        {radius * 2.15F, 115},
+        {radius * 1.72F, 75}
+    }};
+
+    for (const auto& [majorRadius, alpha] : rings) {
+        const float minorRadius = majorRadius * 0.36F;
+        std::vector<ImVec2> points;
+        points.reserve(kSegments);
+        for (int s = 0; s < kSegments; ++s) {
+            const float angle = (2.0F * static_cast<float>(kPi) * static_cast<float>(s))
+                / static_cast<float>(kSegments);
+            const float lx = std::cos(angle) * majorRadius;
+            const float ly = std::sin(angle) * minorRadius;
+            points.emplace_back(
+                center.x + lx * cosTilt - ly * sinTilt,
+                center.y + lx * sinTilt + ly * cosTilt);
+        }
+        draw->AddPolyline(points.data(), kSegments, withAlpha(color, alpha),
+                          ImDrawFlags_Closed, 2.0F);
+    }
 }
 
 void SolarRenderer::drawArrow(ImDrawList* draw, const ImVec2& from, const ImVec2& to,

@@ -26,6 +26,7 @@ struct PlanetData {
     double anomaly;
     Color color;
     float radius;
+    bool hasRings = false;
 };
 
 Body makeKeplerBody(const PlanetData& planet, double primaryMass) {
@@ -43,7 +44,7 @@ Body makeKeplerBody(const PlanetData& planet, double primaryMass) {
     return Body{planet.name, planet.type, planet.mass, planet.axis, planet.eccentricity,
                 planet.periapsisAngle, planet.anomaly, radial * radius,
                 radial * radialSpeed + tangent * tangentialSpeed,
-                planet.color, planet.radius, {}};
+                planet.color, planet.radius, {}, planet.hasRings};
 }
 
 void recenterBarycenter(std::vector<Body>& bodies) {
@@ -84,9 +85,9 @@ constexpr std::array<PlanetData, 8> kSolarPlanets = {{
     {"Jupiter", "Planete", 9.5458e-4, 5.20260, 0.0489, 1.1, 5.1,
      Color{222, 174, 133, 255}, 10.0F},
     {"Saturne", "Planete", 2.8581e-4, 9.55491, 0.0565, 3.8, 2.5,
-     Color{235, 213, 147, 255}, 8.5F},
+     Color{235, 213, 147, 255}, 8.5F, true},
     {"Uranus", "Planete", 4.3662e-5, 19.2184, 0.0463, 5.3, 4.1,
-     Color{135, 223, 225, 255}, 7.0F},
+     Color{135, 223, 225, 255}, 7.0F, true},
     {"Neptune", "Planete", 5.1514e-5, 30.1104, 0.0095, 2.9, 0.2,
      Color{93, 125, 255, 255}, 7.0F}
 }};

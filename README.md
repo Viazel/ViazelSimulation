@@ -14,20 +14,19 @@
 
 ## Présentation
 
-**Viazel Simulation** affiche une simulation du système solaire où chaque corps céleste attire tous les autres selon la loi de la gravitation universelle.
+**Viazel Simulation** est un simulateur gravitationnel N-corps en temps réel où chaque corps céleste attire tous les autres selon la loi de la gravitation universelle de Newton.
 
-L'application propose une interface graphique claire, des trajectoires animées, des guides orbitaux et des informations détaillées sur le corps sélectionné.
+L'application propose une interface interactive avec caméra libre, mode bac à sable (lancement de corps au clic-glisser), scénarios prédéfinis, télémétrie énergétique en direct et intégration temporellement réversible.
 
 ## Fonctionnalités
 
-- Simulation en temps réel de neuf corps : le Soleil, Mercure, Vénus, la Terre, Mars, Jupiter, Saturne, Uranus et Neptune.
-- Intégration physique par la méthode vitesse-position de Verlet.
-- Visualisation des trajectoires simulées.
-- Guides orbitaux de référence.
-- Affichage du vecteur de gravité du corps sélectionné.
-- Contrôle de la vitesse, du zoom et de la pause.
-- Données dynamiques : distance, vitesse, masse, excentricité, période et accélération.
-- Interface moderne réalisée avec Dear ImGui.
+- **Simulation N-corps temps réel** avec intégrateur symplectique **Velocity-Verlet** (réversible dans le temps).
+- **Scénarios prédéfinis** : Système solaire complet (9 corps), Système solaire interne, Étoile binaire (Alpha & Beta + planètes circumbinaires) et Passage de comète.
+- **Caméra interactive** : déplacement libre (pan), zoom fluide à la molette (`0.25x` à `25x`), suivi d'astre, sélection directe au clic et bascule **Échelle logarithmique / linéaire**.
+- **Mode Bac à sable (Slingshot)** : configurez un astre (nom, masse, rayon, couleur) et lancez-le par clic-glisser avec aperçu en direct de sa vitesse ou insertion automatique en orbite circulaire.
+- **Physique configurable** : multiplicateur de gravité $G$ (`0.1x` à `3.0x`), collisions avec fusion conservant la quantité de mouvement, inversion du temps et avance pas-à-pas (`+1 jour`).
+- **Télémétrie & graphiques temps réel** : énergies ($K$, $U$, $E$), dérive relative $\Delta E / E_0$ (en ppm), moment cinétique, éléments osculateurs instantanés ($a$, $e$) et courbes distance / vitesse.
+- **Rendu & ergonomie** : anneaux de Saturne et d'Uranus, grille polaire graduée en AU, vecteurs gravité `g` et vitesse `v`, infobulle au survol et mode HUD plein écran (`H`).
 
 ## Aperçu du fonctionnement
 
@@ -39,15 +38,13 @@ Jupiter ───── Venus ───── Terre
       └──── Soleil ─────┘
 ```
 
-Chaque corps calcule l'accélération produite par tous les autres corps, puis son mouvement est intégré dans le temps. Les unités sont normalisées en années, unités astronomiques et masses solaires afin de reproduire approximativement les mouvements orbitaux.
+Chaque corps calcule l'accélération produite par tous les autres corps, puis son mouvement est intégré dans le temps. Les unités sont normalisées en années, unités astronomiques (AU) et masses solaires afin de reproduire fidèlement les mouvements orbitaux.
 
-> Les tailles des planètes et l'échelle radiale sont volontairement accentuées pour garder une visualisation lisible.
+> En mode logarithmique, les distances radiales sont compressées pour garder tout le système solaire lisible à l'écran ; basculez en mode **Linéaire** pour observer les proportions réelles.
 
 ---
 
 ## Prérequis
-
-Vous aurez besoin de :
 
 | Outil | Version recommandée |
 |---|---|
@@ -83,11 +80,12 @@ Si le dépôt est déjà cloné :
 git submodule update --init --recursive
 ```
 
-3. Configurez et compilez :
+3. Configurez, compilez et lancez les tests :
 
 ```bash
 cmake -S . -B build -G Ninja
-cmake --build build
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
 ```
 
 4. Lancez l'application :
@@ -112,35 +110,17 @@ Puis :
 git clone --recurse-submodules https://github.com/Viazel/ViazelSimulation.git
 cd ViazelSimulation
 cmake -S . -B build -G Ninja
-cmake --build build
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
 ./build/learn
 ```
 
-Selon la distribution, les paquets `GLFW` et `GLM` peuvent avoir des noms différents.
-
 ### Windows
 
-La méthode la plus simple consiste à utiliser **Visual Studio 2022**, avec la charge de travail **Développement Desktop en C++** (incluant MSVC et les outils CMake), ainsi que vcpkg. Le générateur CMake `Visual Studio 17 2022` ne fonctionne pas si Visual Studio ou ses outils C++ ne sont pas installés.
-
-1. Installez [Visual Studio 2022](https://visualstudio.microsoft.com/) et sélectionnez la charge de travail **Développement Desktop en C++**.
-2. Installez [vcpkg](https://vcpkg.io/) et branchez son intégration :
-
-```powershell
-git clone https://github.com/microsoft/vcpkg.git
-cd vcpkg
-.\bootstrap-vcpkg.bat
-.\vcpkg integrate install
-```
-
-3. Installez les bibliothèques :
+Avec **Visual Studio 2022** et [vcpkg](https://vcpkg.io/) :
 
 ```powershell
 .\vcpkg install glfw3 glm --triplet=x64-windows
-```
-
-4. Clonez puis configurez le projet depuis PowerShell :
-
-```powershell
 git clone --recurse-submodules https://github.com/Viazel/ViazelSimulation.git
 cd ViazelSimulation
 
@@ -149,134 +129,75 @@ cmake -S . -B build `
   -A x64 `
   -DCMAKE_TOOLCHAIN_FILE=C:/chemin/vers/vcpkg/scripts/buildsystems/vcpkg.cmake
 
-cmake --build build --config Release
-```
-
-Remplacez `C:/chemin/vers/vcpkg` par l'emplacement réel de votre dossier vcpkg.
-
-L'exécutable se trouve généralement ici :
-
-```powershell
+cmake --build build --config Release --parallel
+ctest --test-dir build -C Release --output-on-failure
 .\build\Release\learn.exe
 ```
 
 ---
 
-## Utilisation
+## Utilisation & Raccourcis
 
-L'application démarre sur la Terre. Depuis le panneau de contrôle à gauche :
+### Contrôles souris
 
-| Contrôle | Action |
+- **Clic gauche sur un astre** : sélectionner le corps céleste.
+- **Glisser (gauche, droit ou milieu)** : déplacer librement la caméra (pan).
+- **Molette** : zoomer / dézoomer (`0.25x` – `25x`).
+- **Mode Slingshot (onglet Bac à sable)** : clic-glisser pour lancer un nouvel astre avec la vitesse désirée.
+
+### Raccourcis clavier
+
+| Touche | Action |
 |---|---|
-| **Pause / Reprendre** | Suspend ou relance la simulation. |
-| **Réinitialiser** | Restaure toutes les positions, vitesses et trajectoires initiales. |
-| **Jours / seconde** | Accélère ou ralentit le temps simulé. |
-| **Zoom** | Modifie l'échelle globale de la vue. |
-| **Trajectoires simulées** | Affiche ou masque les traces laissées par les planètes. |
-| **Orbites de référence** | Affiche ou masque les ellipses approximatives. |
-| **Vecteur gravité g** | Affiche la direction de l'accélération pour le corps choisi. |
-| **Corps céleste** | Sélectionne un astre pour consulter ses données. |
+| `Espace` | Pause / Reprendre |
+| `R` | Réinitialiser le scénario actuel |
+| `C` | Recentrer la vue et réinitialiser le zoom |
+| `F` | Activer / désactiver le suivi de l'astre sélectionné |
+| `T` | Afficher / masquer les trajectoires |
+| `G` | Afficher / masquer le vecteur gravité `g` |
+| `V` | Afficher / masquer le vecteur vitesse `v` |
+| `H` | Basculer le mode HUD minimaliste (masquer le panneau) |
+| `1` – `9` | Sélectionner rapidement un astre |
 
-## Compilation
-
-Pour une compilation optimisée :
-
-```bash
-cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build-release
-```
-
-Pour nettoyer une configuration CMake :
-
-```bash
-rm -rf build
-```
+---
 
 ## Structure du projet
 
 ```text
 ViazelSimulation/
-├── CMakeLists.txt       # Configuration CMake de l'application
-├── external/
-│   └── imgui/           # Sous-module Dear ImGui
+├── .github/workflows/
+│   ├── ci.yml               # Compilation et tests CTest sur Pull Requests
+│   └── release.yml          # Publication automatique des binaires sur main
+├── CMakeLists.txt           # Configuration CMake (viazel_core, learn, viazel_tests)
+├── external/imgui/          # Sous-module Dear ImGui
 ├── include/
-│   ├── glad/            # En-têtes GLAD
-│   └── KHR/             # En-têtes Khronos
+│   ├── glad/ & KHR/         # En-têtes GLAD & Khronos
+│   └── viazel/
+│       ├── Types.hpp        # Structures de données et constantes physiques
+│       ├── SolarSystem.hpp  # Simulation N-corps, presets et télémétrie
+│       ├── SolarRenderer.hpp# Projection caméra et rendu OpenGL/ImGui
+│       └── ControlPanel.hpp # Interface à onglets et raccourcis clavier
 ├── src/
-│   ├── glad.c           # Chargement des fonctions OpenGL
-│   └── main.cpp         # Simulation, interface et rendu
-└── build/               # Dossier de compilation généré
+│   ├── glad.c               # Chargement des fonctions OpenGL
+│   ├── SolarSystem.cpp      # Intégrateur Verlet, collisions, éléments osculateurs
+│   ├── SolarRenderer.cpp    # Rendu étoiles, anneaux, grille polaire, slingshot
+│   ├── ControlPanel.cpp     # Panneau de contrôle Dear ImGui et graphiques
+│   └── main.cpp             # Point d'entrée et boucle GLFW
+└── tests/
+    └── SolarSystemTests.cpp # Suite de tests unitaires CTest
 ```
 
-## Architecture technique
+## Tests unitaires & CI
 
-- **GLFW** crée la fenêtre et gère les événements.
-- **GLAD** charge les fonctions de l'API OpenGL.
-- **GLM** fournit les vecteurs bidimensionnels utilisés par la physique.
-- **Dear ImGui** affiche le panneau de contrôle.
-- **OpenGL** dessine l'arrière-plan, les étoiles, les corps et les trajectoires.
-- **CMake** assemble la bibliothèque ImGui et l'exécutable `learn`.
+La bibliothèque physique `viazel_core` est isolée de l'interface graphique, permettant d'exécuter les tests de physique orbitale sans contexte OpenGL :
 
-### Modèle physique
+- Conservation de l'énergie, de la quantité de mouvement et du moment cinétique.
+- Validation des périodes orbitales de Kepler (Mercure, Terre, Jupiter).
+- Symétrie et réversibilité temporelle de l'intégrateur Velocity-Verlet.
+- Scénarios prédéfinis, multiplicateur $G$, fusion par collision et éléments osculateurs.
 
-La simulation utilise :
-
-- une constante gravitationnelle normalisée ;
-- des données orbitales réalistes pour les demi-grands axes, les excentricités et les anomalies ;
-- l'intégration de Verlet pour limiter les dérives numériques ;
-- un pas adaptatif calculé à partir du nombre de jours simulés par seconde ;
-- un transfert du centre de masse et de la quantité de mouvement pour stabiliser le repère.
-
----
-
-## Dépannage
-
-### `glfw3` ou `glm` est introuvable
-
-Vérifiez que les bibliothèques sont installées et visibles par CMake :
-
-```bash
-cmake -S . -B build -G Ninja
-```
-
-Avec vcpkg, ajoutez à chaque configuration :
-
-```bash
--DCMAKE_TOOLCHAIN_FILE=/chemin/vers/vcpkg/scripts/buildsystems/vcpkg.cmake
-```
-
-### Les sous-modules ImGui sont absents
-
-```bash
-git submodule sync --recursive
-git submodule update --init --recursive
-```
-
-### La fenêtre n'apparaît pas
-
-Vérifiez que votre machine prend en charge le contexte OpenGL 4.1 demandé par l'application et que les pilotes graphiques sont à jour.
-
-### La compilation échoue avec une ancienne version de CMake
-
-Mettez CMake à jour. Le projet demande au minimum la version **4.2**.
-
----
+Chaque Pull Request vers `main` exécute automatiquement `.github/workflows/ci.yml` (Linux, macOS, Windows).
 
 ## Licence
 
 Ce projet est distribué sous licence MIT. Consultez le fichier [LICENSE](LICENSE) pour le texte complet.
-
-## Releases automatiques
-
-Chaque push sur la branche `main` déclenche le workflow GitHub Actions
-[Release automatique](.github/workflows/release.yml).
-
-Le workflow compile l'application sur trois plateformes et joint les archives correspondantes à la release :
-
-| Plateforme | Archive publiée |
-|---|---|
-| Linux x86_64 | `ViazelSimulation-linux-x86_64.tar.gz` |
-| macOS arm64 | `ViazelSimulation-macos-arm64.tar.gz` |
-| Windows x86_64 | `ViazelSimulation-windows-x86_64.zip` |
-
-Chaque archive contient l'exécutable et un fichier `LISEZMOI.txt`. L'archive macOS inclut également la bibliothèque GLFW. Les releases sont identifiées par le commit et leur description liste les modifications des commits inclus dans le push.
