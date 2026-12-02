@@ -67,12 +67,13 @@ int main() {
         const double currentTime = glfwGetTime();
         const double deltaTime = std::clamp(currentTime - previousTime, 0.0, 0.05);
         previousTime = currentTime;
-        system.update(deltaTime);
 
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
         const ImVec2 displaySize = ImGui::GetIO().DisplaySize;
+        renderer.handleCanvasInput(system, displaySize);
+        system.update(deltaTime);
         renderer.draw(system, displaySize, currentTime);
         viazel::drawControls(system);
         ImGui::Render();

@@ -53,7 +53,6 @@ void testEnergyAndMomentumConservation() {
     const double initialEnergy = system.totalEnergy();
     const double initialAngularMomentum = system.angularMomentum();
 
-    // Simulate 5 years using 0.02s real delta frames (1 year per second)
     for (int step = 0; step < 250; ++step) {
         system.update(0.02);
     }
@@ -92,6 +91,17 @@ void testResetRestoresInitialState() {
     expect(system.bodies()[3].trail.size() == 1, "Reset should re-seed trails with 1 point");
 }
 
+void testCameraStateDefaultsAndRecenter() {
+    viazel::SolarSystem system;
+    expect(system.camera.scaleMode == viazel::ScaleMode::Logarithmic,
+           "Default scale mode should be Logarithmic");
+    system.camera.panOffset = glm::dvec2(0.4, -0.25);
+    system.camera.followSelected = true;
+    system.camera.recenter();
+    expect(glm::length(system.camera.panOffset) < 1e-12, "Recenter should zero panOffset");
+    expect(!system.camera.followSelected, "Recenter should disable followSelected");
+}
+
 } // namespace
 
 int main() {
@@ -99,6 +109,7 @@ int main() {
     testKeplerPeriods();
     testEnergyAndMomentumConservation();
     testResetRestoresInitialState();
+    testCameraStateDefaultsAndRecenter();
 
     if (failures == 0) {
         std::cout << "All SolarSystemTests passed.\n";

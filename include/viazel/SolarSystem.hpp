@@ -35,9 +35,10 @@ public:
     bool showTrails = true;
     bool showOrbitGuides = true;
     bool showGravityVector = true;
+    bool showVelocityVector = false;
     float daysPerSecond = 45.0F;
-    float zoom = 1.0F;
     int selectedBody = 3;
+    CameraState camera{};
 
 private:
     void integrate(double dt);
